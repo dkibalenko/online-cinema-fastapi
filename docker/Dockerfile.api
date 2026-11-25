@@ -1,42 +1,61 @@
-FROM python:3.12.3
+FROM python:3.12-slim-trixie
 
 # Setting environment variables for Python
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV PIP_NO_CACHE_DIR=off
+ENV PIP_NO_CACHE_DIR=1
 ENV ALEMBIC_CONFIG=/usr/src/alembic.ini
 
-# Installing dependencies
-RUN apt update && apt install -y \
+# OS security updates + packages (root)
+RUN apt-get update && \
+    apt-get upgrade --yes && \
+    apt-get install --yes --no-install-recommends \
     gcc \
     libpq-dev \
     netcat-openbsd \
     postgresql-client \
     dos2unix \
-    ffmpeg \
-    && apt clean
+    ffmpeg && \
+    rm -rf /var/lib/apt/lists/*
+
+# Unprivileged runtime user + log dir (rarely changes -> stays cached)
+RUN adduser --disabled-password --no-create-home cinemauser && \
+    mkdir -p /var/log/app && \
+    touch /var/log/app/app.log && \
+    chown -R cinemauser:cinemauser /var/log/app
 
 # Install Poetry
-RUN python -m pip install --upgrade pip && \
-    pip install poetry
+ENV POETRY_NO_INTERACTION=1
+# Poetry goes into the system Python at /usr/local, not into the app venv
+RUN pip install "poetry==2.5.1"
+
+# App venv: Virtual Env Activation, set two vars that activation does
+# Set those two variables yourself with ENV.
+# They're stored in the image, so every RUN step and
+# every container (web, migrator, celery-*, and
+# docker compose exec web bash) starts with the venv
+# already active. poetry env activate is for interactive
+# shells, and you can drop it entirely.
+
+# Activation firstly sets Virt Env var
+ENV VIRTUAL_ENV=/opt/venv
+# Secondly, puts the venv's bin/ first on PATH
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+# Create virtual environment
+RUN python -m venv $VIRTUAL_ENV
 
 # Copy dependency files
-COPY ./poetry.lock /usr/src/poetry/poetry.lock
-COPY ./pyproject.toml /usr/src/poetry/pyproject.toml
-
-# Copy Alembic config and scripts
-COPY ./alembic /usr/src/alembic
-COPY ./alembic.ini /usr/src/alembic.ini
-
-# Configure Poetry to avoid creating a virtual environment
-RUN poetry config virtualenvs.create false
+COPY ./poetry.lock ./pyproject.toml /usr/src/poetry/
 
 # Selecting a working directory
 WORKDIR /usr/src/poetry
 
 # Install dependencies with Poetry
-RUN poetry lock
 RUN poetry install --no-root --with dev
+
+# Copy Alembic config and scripts
+COPY ./alembic /usr/src/alembic
+COPY ./alembic.ini /usr/src/alembic.ini
 
 # Selecting a working directory
 WORKDIR /usr/src/fastapi
@@ -55,14 +74,6 @@ RUN dos2unix /commands/*.sh
 
 # Add execute bit to commands files
 RUN chmod +x /commands/*.sh
-
-# Add a non-root user (runs the worker as your host user inside the container)
-RUN adduser --disabled-password --no-create-home cinemauser
-
-# Create logs directory and file, give ownership to cinemauser
-RUN mkdir -p /var/log/app && \
-    touch /var/log/app/app.log && \
-    chown -R cinemauser:cinemauser /var/log/app
 
 # Switch to non-root user for runtime
 USER cinemauser
