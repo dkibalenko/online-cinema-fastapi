@@ -1,8 +1,6 @@
 #!/bin/sh
 set -e
 
-ALEMBIC_CONFIG="/usr/src/alembic.ini"
-
 echo "=== Running Alembic migrations ==="
 
 export PGPASSWORD="$POSTGRES_PASSWORD"
@@ -13,7 +11,7 @@ ALEMBIC_TABLE_EXISTS=$(psql -h "$POSTGRES_HOST" -U "$POSTGRES_USER" -d "$POSTGRE
 
 if [ "$ALEMBIC_TABLE_EXISTS" = "alembic_version" ]; then
     echo "Alembic version table exists. Applying pending migrations..."
-    alembic -c "$ALEMBIC_CONFIG" upgrade head
+    alembic upgrade head
 
     # if [ "$FORCE_SEED" = "true" ]; then
     #     echo "FORCE_SEED enabled — running database seeder..."
@@ -27,7 +25,7 @@ else
     echo "Alembic version table NOT found. Fresh database detected."
 
     echo "Applying all existing migrations..."
-    alembic -c "$ALEMBIC_CONFIG" upgrade head
+    alembic upgrade head
 
     echo "Running database seeder..."
     python -m seeding.populate_db
