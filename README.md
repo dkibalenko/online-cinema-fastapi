@@ -226,13 +226,13 @@ The stack starts all services, runs Alembic migrations, and seeds the database a
 ```shell
 poetry install --with dev
 cp .env.sample .env   # set POSTGRES_HOST=localhost, etc.
-poetry run alembic -c alembic.local.ini upgrade head
+poetry run alembic upgrade head
 cd src && poetry run uvicorn main:app --reload
 ```
 
 **Generate a migration:**
 ```shell
-poetry run alembic -c alembic.local.ini revision --autogenerate -m "describe change"
+poetry run alembic revision --autogenerate -m "describe change"
 ```
 
 Docker applies migrations automatically on `make dev-up` — never autogenerates inside the container.
