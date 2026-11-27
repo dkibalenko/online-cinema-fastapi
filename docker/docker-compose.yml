@@ -12,7 +12,7 @@ services:
     networks:
       - fastapi_network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB -h 127.0.0.1 || exit 1" ]
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB -h 127.0.0.1 || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -60,7 +60,7 @@ services:
     environment:
       - LOG_LEVEL=debug
       - PYTHONPATH=/usr/src/fastapi
-      - WATCHFILES_FORCE_POLLING=true 
+      - WATCHFILES_FORCE_POLLING=true
     ports:
       - "8000:8000"
     depends_on:
@@ -115,7 +115,7 @@ services:
       - fastapi_network
 
   minio:
-    image: minio/minio:latest
+    image: chainguard/minio:latest-dev
     container_name: cinema-minio
     command: server --console-address ":9001" /data
     ports:
@@ -126,7 +126,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      test: [ "CMD", "wget", "-q", "--spider", "http://localhost:9000/minio/health/live" ]
       interval: 10s
       timeout: 5s
       retries: 5
