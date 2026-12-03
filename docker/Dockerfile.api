@@ -29,19 +29,11 @@ ENV POETRY_NO_INTERACTION=1
 # Poetry goes into the system Python at /usr/local, not into the app venv
 RUN pip install "poetry==2.5.1"
 
-# App venv: Virtual Env Activation, set two vars that activation does
-# Set those two variables yourself with ENV.
-# They're stored in the image, so every RUN step and
-# every container (web, migrator, celery-*, and
-# docker compose exec web bash) starts with the venv
-# already active. poetry env activate is for interactive
-# shells, and you can drop it entirely.
-
-# Activation firstly sets Virt Env var
+# Venv activation firstly sets Virt Env var path:
 ENV VIRTUAL_ENV=/opt/venv
-# Secondly, puts the venv's bin/ first on PATH
+# Secondly, puts the venv's bin/ first on PATH:
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
-# Create virtual environment
+# Create virtual environment still with the system Python
 RUN python -m venv $VIRTUAL_ENV
 
 # Copy dependency files
