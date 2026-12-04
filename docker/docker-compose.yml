@@ -130,7 +130,7 @@ services:
       context: ..
       dockerfile: docker/mailhog/Dockerfile
     container_name: cinema-mailhog
-    command: ["/bin/bash", "-c", "/commands/setup_mailhog_auth.sh && /go/bin/MailHog"]
+    command: ["/bin/bash", "-c", "/commands/setup_mailhog_auth.sh && exec /go/bin/MailHog"]
     deploy:
       resources:
         limits:
