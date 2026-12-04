@@ -65,9 +65,12 @@ services:
 
   web:
     restart: always
+    # The only service that builds Dockerfile.api; migrator, celery-* and
+    # flower reuse this image by name instead of building their own copy.
     build:
       context: ..
       dockerfile: docker/Dockerfile.api
+    image: cinema-api:dev
     container_name: backend_fastapi
     command: ["/bin/bash", "/commands/run.sh"]
     deploy:
@@ -100,9 +103,8 @@ services:
     tty: true
 
   migrator:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.api
+    image: cinema-api:dev  # built by web
+    pull_policy: never     # local image only, never pull from a registry
     container_name: alembic_migrator_cinema
     command: ["/bin/bash", "/commands/run_migrations.sh"]
     deploy:
@@ -204,9 +206,8 @@ services:
       - fastapi_network
 
   celery-worker:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.api
+    image: cinema-api:dev  # built by web
+    pull_policy: never     # local image only, never pull from a registry
     container_name: cinema-worker
     # command: celery -A cinema_celery.celery_app worker --loglevel=info -E # -E for dev. remove for prod
     command: celery -A cinema_celery.celery_app worker --loglevel=info -E --concurrency=2
@@ -230,9 +231,8 @@ services:
       - fastapi_network
 
   celery-beat:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.api
+    image: cinema-api:dev  # built by web
+    pull_policy: never     # local image only, never pull from a registry
     container_name: cinema-beat
     command: celery -A cinema_celery.celery_app beat --loglevel=info
     deploy:
@@ -255,9 +255,8 @@ services:
       - fastapi_network
 
   flower:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.api
+    image: cinema-api:dev  # built by web
+    pull_policy: never     # local image only, never pull from a registry
     container_name: cinema-flower
     command: celery -A cinema_celery.celery_app flower --port=5555
     deploy:
