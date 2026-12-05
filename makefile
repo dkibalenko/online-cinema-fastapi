@@ -6,6 +6,15 @@ dev-up:
 dev-down:
 	$(COMPOSE) down
 
+dev-stop:
+	$(COMPOSE) stop
+
+dev-start:
+	$(COMPOSE) start
+
+dev-reset:
+	$(COMPOSE) down -v
+
 dev-logs:
 	$(COMPOSE) logs -f
 
