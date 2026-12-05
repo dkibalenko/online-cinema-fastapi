@@ -74,6 +74,7 @@
 - **Load tested** — 500 concurrent users, 60k requests, 0 failures at ~130 RPS (Locust)
 - **HLS video streaming** — Admin/Moderator uploads a raw MP4; Celery worker transcodes to 360p + 720p HLS variants via FFmpeg; segments and playlists are stored in MinIO; authenticated users stream via a `302` redirect to the master playlist; any HLS player (hls.js, Safari native) works out of the box
 - **CI pipeline** — GitHub Actions: Ruff linting, mypy type checking, pytest with coverage, Codecov reporting on every push
+- **Containerized dev stack** — Docker Compose runs 12 services with health-checked startup order (migrations finish before the API and workers start), one shared API image, per-container CPU/memory limits, a non-root slim Python image, and graceful shutdown on `docker compose stop`
 
 ---
 
@@ -136,12 +137,12 @@ Key design decisions:
 | **Caching** | Redis (async, `scan_iter`-based invalidation) |
 | **Background tasks** | Celery, Celery Beat, Flower |
 | **Video** | FFmpeg (HLS transcoding), hls.js (browser player) |
-| **Storage** | MinIO (S3-compatible), aioboto3 |
+| **Storage** | MinIO (S3-compatible, `chainguard/minio` image), aioboto3 |
 | **Email** | aiosmtplib, Jinja2 templates, MailHog (dev) |
 | **Proxy** | NGINX (TLS 1.2/1.3, WebSocket, caching) |
 | **Testing** | pytest-asyncio, httpx, factory_boy, Faker, moto |
 | **Tooling** | Poetry, Ruff, mypy, pre-commit |
-| **Infrastructure** | Docker Compose, GitHub Actions, Codecov |
+| **Infrastructure** | Docker Compose (`python:3.12-slim-trixie` base), GitHub Actions, Codecov |
 
 ---
 
@@ -170,11 +171,17 @@ online-cinema-fastapi/
 │   ├── unit/
 │   ├── integration/
 │   └── functional/
-├── alembic/               # Migrations
-├── docker/                # Dockerfiles + docker-compose.yml
+├── alembic/               # Migrations (DB URL comes from .env via app settings)
+├── docker/
+│   ├── Dockerfile.api     # API image (web, migrator, celery-*, flower)
+│   ├── Dockerfile.nginx   # Reverse proxy + self-signed TLS cert
+│   ├── mailhog/           # Two-stage MailHog build
+│   ├── minio_mc/          # MinIO client for bucket setup
+│   ├── docker-compose.yml
+│   └── docker-compose.debug.yml   # debugpy override for web + celery-worker
 ├── nginx/                 # nginx.conf + site.conf
 ├── load_tests/            # Locust scenarios
-├── commands/              # Container startup scripts
+├── commands/              # Container startup scripts (uvicorn, migrations, MailHog/MinIO setup)
 ├── scripts/               # player.html (HLS smoke-test player), smoke_test_video.sh
 ├── docs/                  # ERD, architecture diagrams
 ├── makefile
@@ -186,21 +193,29 @@ online-cinema-fastapi/
 
 ## Quick Start (Docker)
 
-**Prerequisites:** Docker, Docker Compose, `make`
+**Prerequisites:** Docker with Docker Compose v2, `make`
 
 ```shell
 git clone https://github.com/dkibalenko/online-cinema-fastapi.git
 cd online-cinema-fastapi
 cp .env.sample .env   # fill in required values (see Environment Variables)
+mkdir -p logs         # host folder for the API log file (see note below)
 make dev-up
 ```
 
-The stack starts all services, runs Alembic migrations, and seeds the database automatically.
+In `.env`, use the Compose service names as hosts: `POSTGRES_HOST=db`, `redis://redis:6379/...` for the three Redis URLs, `S3_STORAGE_HOST=minio`, `SMTP_SERVER=cinema-mailhog`.
+
+The stack builds the images, runs Alembic migrations, seeds a fresh database, and starts everything else. Startup order is enforced with `depends_on` conditions:
+
+1. `db`, `redis`, `minio` and `mailhog` start first.
+2. Once `db` is healthy, `migrator` applies migrations (and seeds the catalog on a fresh database), then exits.
+3. Only after `migrator` exits successfully do `web`, `celery-worker`, `celery-beat` and `flower` start; `nginx` follows `web`. If migrations fail, the API and workers don't start at all (`docker compose -f docker/docker-compose.yml logs migrator`).
+4. In parallel, `minio_mc` creates the S3 bucket once MinIO is healthy.
 
 | Command | Effect |
 |---|---|
 | `make dev-up` | Build images and start all services (detached) |
-| `make dev-down` | Stop and remove containers |
+| `make dev-down` | Stop and remove containers (add `-v` to the underlying `docker compose down` to also reset the DB and MinIO volumes) |
 | `make dev-logs` | Tail all service logs |
 | `make dev-shell` | Open a bash shell in the `web` container |
 
@@ -211,64 +226,121 @@ The stack starts all services, runs Alembic migrations, and seeds the database a
 | Swagger UI | `https://localhost:8443/docs` |
 | API base | `https://localhost:8443/api/v1/cinema/` |
 | WebSocket | `wss://localhost:8443/api/v1/cinema/ws/comments?token=JWT` |
-| MailHog UI | `http://localhost:8025` |
+| API without NGINX | `http://localhost:8000/docs` |
+| MailHog UI | `http://localhost:8025` (login: `MAILHOG_USER` / `MAILHOG_PASSWORD`) |
 | Flower | `http://localhost:5555` |
+| MinIO console | `http://localhost:9001` (login: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) |
 | PgAdmin | `http://localhost:3333` |
 
 > The stack uses a self-signed TLS certificate. In Chrome/Edge: **Advanced → Proceed to localhost**. In Firefox: **Advanced → Accept the Risk and Continue**.
+
+**Ports:** the stack publishes PostgreSQL on 5432 and Redis on 6379. If you also run them locally (see Local Development), stop the local services first, e.g. `sudo systemctl stop postgresql redis-server`.
+
+### Docker setup details
+
+**One API image.** `docker/Dockerfile.api` is built once by the `web` service and tagged `cinema-api:dev`; `migrator`, `celery-worker`, `celery-beat` and `flower` run the same image with a different `command:` (and `pull_policy: never`, since the image only exists locally). To rebuild it, use `make dev-up` or `docker compose -f docker/docker-compose.yml build web`.
+
+**Live code, baked scripts.** `src/`, `tests/`, `alembic/` and `alembic.ini` are bind-mounted, so code changes reload without a rebuild (`web` runs uvicorn with `--reload`; restart `celery-worker` after task changes). The startup scripts in `commands/` are copied into the image, so changing one requires a rebuild.
+
+**Logs.** `web` mounts `./logs` onto `/var/log/app`. The container runs as the unprivileged `cinemauser` (uid 1000); if Docker has to create `./logs` itself, root owns it and the app can't write `app.log`, so create the folder yourself before the first start.
+
+**Resource limits.** Every service has CPU and memory caps (`deploy.resources.limits`), about 5 GB of memory in total:
+
+| Service | CPUs | Memory |
+|---|---|---|
+| `celery-worker` (FFmpeg transcoding) | 2.0 | 1536M |
+| `db`, `web`, `migrator` | 1.0 | 512M |
+| `minio`, `pgadmin` | 0.5 | 512M |
+| `redis` | 0.5 | 256M |
+| `celery-beat`, `flower` | 0.25 | 256M |
+| `nginx`, `mailhog` | 0.25 | 128M |
+| `minio_mc` | 0.25 | 64M |
+
+A container that exceeds its memory cap is killed (exit code 137); one at its CPU cap is only throttled. Two settings are tuned to these caps: the worker runs with `--concurrency=2`, because Celery otherwise forks one process per **host** CPU core; and Redis runs with `--maxmemory 200mb --maxmemory-policy volatile-lru`, so it evicts only expiring cache keys, never the Celery queue. Check usage with `docker stats --no-stream`.
+
+On **Windows with WSL2**, Docker Desktop runs inside the WSL2 VM, whose overall size is set in `%UserProfile%\.wslconfig` (e.g. `[wsl2]` with `memory=6GB` and `processors=6`), not in Docker Desktop's settings.
+
+**Debugging.** `docker/docker-compose.debug.yml` runs `web` and `celery-worker` under `debugpy` (ports 5678 and 5679) so an IDE debugger can attach:
+
+```bash
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.debug.yml up -d --build
+```
+
+**MinIO image.** The official `minio/minio` image is no longer available on Docker Hub, so the stack uses `chainguard/minio:latest-dev`, which has the same entrypoint.
 
 ---
 
 ## Local Development
 
-**Prerequisites:** Python 3.12, Poetry, a running PostgreSQL + Redis instance.
+**Prerequisites:** Python 3.12 (3.12.3 or newer), Poetry 2.x, a running PostgreSQL 16 and Redis instance.
 
-```shell
+```bash
+poetry config virtualenvs.in-project true   # optional: keep the venv in ./.venv, like CI
 poetry install --with dev
-cp .env.sample .env   # set POSTGRES_HOST=localhost, etc.
+cp .env.sample .env   # use localhost hosts, see below
 poetry run alembic upgrade head
-cd src && poetry run uvicorn main:app --reload
+cd src && poetry run python -m seeding.populate_db   # optional: seed the movie catalog
+poetry run uvicorn main:app --reload                 # still inside src/
 ```
 
+For a local setup, point `.env` at `localhost`: `POSTGRES_HOST=localhost`, `redis://localhost:6379/0` (broker), `/1` (results) and `/2` (cache). The same `.env` serves Docker and local runs, so switch the hosts when you switch between them.
+
+The database role in `.env` must **own** the database. Since PostgreSQL 15, only the owner (or a superuser) can create tables in the `public` schema:
+
+```sql
+CREATE ROLE cinema_user WITH LOGIN PASSWORD 'secret';
+CREATE DATABASE cinema_db OWNER cinema_user;
+```
+
+**Migrations read the same settings as the app.** `alembic/env.py` builds the database URL from the `POSTGRES_*` values via the app's settings, so there's no URL in `alembic.ini` and no separate local Alembic config. Inside Docker, `ALEMBIC_CONFIG` points the CLI at the config file, so plain `alembic upgrade head` works there too.
+
 **Generate a migration:**
-```shell
+```bash
 poetry run alembic revision --autogenerate -m "describe change"
 ```
 
-Docker applies migrations automatically on `make dev-up` — never autogenerates inside the container.
+> Docker applies migrations **automatically** on `make dev-up` — **never autogenerates inside the container**.
 
 ---
 
 ## Environment Variables
 
-| Variable | Description | Example |
+One `.env` file at the repository root serves the app, Alembic, Celery and every Compose service (via `env_file`). It's excluded from the Docker build context, so it never ends up in an image. Hosts differ between Docker (service names) and local runs (`localhost`).
+
+| Variable | Description | Example (Docker) |
 |---|---|---|
-| `POSTGRES_USER` | DB username | `cinema_user` |
+| `POSTGRES_USER` | DB username; Docker's `postgres` image creates this role on first start | `cinema_user` |
 | `POSTGRES_PASSWORD` | DB password | `secret` |
 | `POSTGRES_DB` | DB name | `cinema_db` |
 | `POSTGRES_HOST` | DB host | `db` (Docker) / `localhost` (local) |
 | `POSTGRES_DB_PORT` | DB port | `5432` |
-| `JWT_SECRET_KEY_ACCESS` | HMAC secret for access tokens | random string |
-| `JWT_SECRET_KEY_REFRESH` | HMAC secret for refresh tokens | random string |
+| `JWT_SECRET_KEY_ACCESS` | HMAC secret for access tokens | random string, e.g. `python3 -c "import secrets; print(secrets.token_urlsafe(64))"` |
+| `JWT_SECRET_KEY_REFRESH` | HMAC secret for refresh tokens | a different random string |
 | `JWT_SIGNING_ALGORITHM` | JWT algorithm | `HS256` |
-| `CELERY_BROKER_URL` | Redis URL for Celery | `redis://redis:6379/0` |
-| `CELERY_RESULT_BACKEND` | Redis URL for task results | `redis://redis:6379/0` |
+| `CELERY_BROKER_URL` | Redis URL for the Celery broker | `redis://redis:6379/0` |
+| `CELERY_RESULT_BACKEND` | Redis URL for task results | `redis://redis:6379/1` |
+| `CACHE_REDIS_URL` | Redis URL for the response cache | `redis://redis:6379/2` |
 | `SMTP_SERVER` | SMTP host | `cinema-mailhog` |
 | `SMTP_PORT` | SMTP port | `1025` |
 | `SMTP_USE_TLS` | Enable STARTTLS | `false` (MailHog) |
 | `SMTP_USERNAME` | SMTP username | *(empty for MailHog)* |
 | `SMTP_PASSWORD` | SMTP password | *(empty for MailHog)* |
+| `MAILHOG_API_PORT` | MailHog web UI/API port | `8025` |
 | `MAILHOG_USER` | MailHog web UI username | `admin` |
 | `MAILHOG_PASSWORD` | MailHog web UI password | `secret` |
-| `S3_STORAGE_HOST` | MinIO hostname | `cinema-minio` |
+| `MINIO_ROOT_USER` | MinIO root user (read by the `minio` container) | `minioadmin` |
+| `MINIO_ROOT_PASSWORD` | MinIO root password, at least 8 characters | `some_password` |
+| `S3_STORAGE_HOST` | MinIO hostname | `minio` |
 | `S3_STORAGE_PORT` | MinIO port | `9000` |
-| `S3_STORAGE_ACCESS_KEY` | MinIO access key | `minioadmin` |
-| `S3_STORAGE_SECRET_KEY` | MinIO secret key | `some_password` |
+| `S3_STORAGE_ACCESS_KEY` | MinIO access key (same as `MINIO_ROOT_USER`) | `minioadmin` |
+| `S3_STORAGE_SECRET_KEY` | MinIO secret key (same as `MINIO_ROOT_PASSWORD`) | `some_password` |
 | `S3_BUCKET_NAME` | S3 bucket name | `cinema-media` |
-| `S3_PUBLIC_HOST` | Browser-reachable MinIO hostname for HLS redirect URLs | `localhost` |
+| `S3_PUBLIC_HOST` | Browser-reachable MinIO hostname for HLS redirect URLs (optional) | `localhost` (default) |
 | `PGADMIN_DEFAULT_EMAIL` | PgAdmin login | `admin@admin.com` |
 | `PGADMIN_DEFAULT_PASSWORD` | PgAdmin password | `secret` |
-| `SQL_ECHO` | SQLAlchemy query logging | `false` |
+| `SQL_ECHO` | SQLAlchemy query logging (optional) | `false` (default) |
+
+Put comments on their own lines in `.env`, not after a value: a trailing `# ...` can end up inside the value depending on which tool parses the file.
 
 ---
 
@@ -380,7 +452,7 @@ The suite covers auth flows, movie catalog, interactions, caching, and WebSocket
 
 ## Database Schema
 
-Full ERD: [docs/online-cinema-db.png](docs/online-cinema-db.png)
+Full ERD: ![docs/online-cinema-db.png](docs/online-cinema-db.png)
 
 ---
 
@@ -397,3 +469,11 @@ Full ERD: [docs/online-cinema-db.png](docs/online-cinema-db.png)
 **HLS transcoding pipeline** — Each uploaded video is processed in a Celery task that calls FFmpeg twice (once per quality variant). `asyncio.run()` in a Celery worker creates a fresh event loop per invocation; without `await async_engine.dispose()` at the top of the async function, asyncpg reuses connections bound to the previous loop and crashes with a "Future attached to a different loop" error. The fix disposes the pool before any DB work so asyncpg reconnects on the current loop. Two separate S3 endpoints are configured: `S3_STORAGE_ENDPOINT` (internal Docker service name `minio:9000`) for worker uploads, and `S3_PUBLIC_ENDPOINT` (using `S3_PUBLIC_HOST`, default `localhost:9000`) baked into master playlist URLs and stream redirects so browsers can reach MinIO directly.
 
 **Load test results** — 500 concurrent users, 60,589 requests, **0 failures**, ~130 RPS sustained. Read latency: 2–4 ms median. Writes (likes, ratings): 26–200 ms. Login (bcrypt + DB write): ~1 s median.
+
+**API image layout** — `Dockerfile.api` starts from `python:3.12-slim-trixie` (the latest 3.12.x patch on a fixed Debian release) and applies `apt-get upgrade` on build. Layers are ordered from rarely to frequently changing: OS packages, the runtime user, Poetry (pinned to 2.5.1, installed into the system Python), the app venv at `/opt/venv`, `poetry install` from the committed `poetry.lock` (never re-locked in the build), migrations, and finally `src/`. A code change therefore rebuilds in seconds. The venv is "activated" by setting `VIRTUAL_ENV` and `PATH` with `ENV`, so every container and `exec` shell uses it without an activation step. The image switches to the unprivileged `cinemauser` as its last step.
+
+**Graceful shutdown** — Startup scripts end with `exec` (`exec uvicorn ...`, `... && exec /usr/local/bin/MailHog`), which replaces the shell with the **real program**. The program then runs as PID 1 and receives Docker's SIGTERM directly; with a shell as PID 1 the signal was ignored and `docker compose stop` waited 10 seconds before killing the container. Stopping `web` now takes under a second.
+
+**Single source of DB credentials** — `alembic/env.py` sets `sqlalchemy.url` from the app's settings (`database.sync_database_url`, with `%` escaped for the ini parser) instead of reading it from `alembic.ini`. The app, the migrations and the `migrator` container all take credentials from `.env`, and one Alembic config works both locally and in Docker.
+
+**Small MailHog image** — MailHog is compiled in a `golang:bookworm` build stage as a static binary (`CGO_ENABLED=0`) and copied into `alpine:3.25`. The image is ~42 MB instead of 2.1 GB with the Go toolchain inside.
