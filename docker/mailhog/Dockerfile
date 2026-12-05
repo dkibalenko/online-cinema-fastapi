@@ -1,20 +1,24 @@
-FROM golang:bookworm
+# Stage 1: compile MailHog. The Go toolchain is only needed here and is
+# discarded after the build.
+FROM golang:bookworm AS build
 
-# Install necessary dependencies
-RUN apt update && apt install -y  \
-    golang-go \
-    wget \
-    dos2unix \
-    && apt clean
+# Static binary (no glibc dependency), so it runs on Alpine's musl libc
+ENV CGO_ENABLED=0
 
-# Install MailHog using Go
-RUN go install github.com/mailhog/MailHog@latest
+# v1.0.1 is MailHog's final release
+RUN go install github.com/mailhog/MailHog@v1.0.1
 
-# Add Go's bin directory to the PATH to make MailHog executable globally
-ENV PATH="/root/go/bin:$PATH"
+# Stage 2: runtime image with only the binary and its startup script
+FROM alpine:3.25
 
-# Copy the commands directory into the container
+# bash runs the compose command and setup_mailhog_auth.sh
+RUN apk add --no-cache bash dos2unix
+
+# /usr/local/bin is on PATH, so the setup script can call `MailHog bcrypt`
+COPY --from=build /go/bin/MailHog /usr/local/bin/MailHog
+
+# Copy the auth setup script into the container
 COPY commands/setup_mailhog_auth.sh /commands/setup_mailhog_auth.sh
 
-# Ensure all scripts in the commands directory have Unix-style line endings and are executable
+# Ensure Unix-style line endings and make the script executable
 RUN dos2unix /commands/setup_mailhog_auth.sh && chmod +x /commands/setup_mailhog_auth.sh
