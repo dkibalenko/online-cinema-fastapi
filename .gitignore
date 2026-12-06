@@ -221,6 +221,7 @@ population_flow.md
 notes/
 CLAUDE.md
 DESIGN.md
+Roadmap.md
 
 # Self-signed TLS certs - generated at Docker build time, never committed
 nginx/certs/selfsigned.crt
