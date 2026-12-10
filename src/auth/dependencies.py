@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload
 
 from auth.interfaces import JWTAuthManagerInterface
 from auth.repository import AuthRepository
@@ -114,7 +114,7 @@ async def get_current_user(
 
     result = await db.execute(
         select(User)
-        .options(selectinload(User.group))
+        .options(joinedload(User.group, innerjoin=True))
         .where(User.id == user_id_int)
     )
     user = result.scalar_one_or_none()
