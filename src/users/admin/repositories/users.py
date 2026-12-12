@@ -22,9 +22,7 @@ class AdminUserRepository:
             the given filters.
         """
         query = (
-            select(User)
-            .join(User.group)
-            .options(contains_eager(User.group))
+            select(User).join(User.group).options(contains_eager(User.group))
         )
 
         if filters.email:
