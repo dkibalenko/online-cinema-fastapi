@@ -1,8 +1,9 @@
 from datetime import date
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from users.enums import GenderEnum, UserGroupEnum
+from users.models import UserGroup
 
 
 class UpdateGroupSchema(BaseModel):
@@ -16,6 +17,16 @@ class UserAdminResponse(BaseModel):
     group: UserGroupEnum
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("group", mode="before")
+    @classmethod
+    def extract_group_name(cls, value):
+        """Map the User.group relationship (a UserGroup object) to its enum.
+
+        :param value: A UserGroup instance or an already plain enum value.
+        :return: The group's name as UserGroupEnum, or the value unchanged.
+        """
+        return value.name if isinstance(value, UserGroup) else value
 
 
 class UserFilterParams(BaseModel):
