@@ -224,7 +224,7 @@ async def reset_password(
     summary="Create profile for a user",
     description=("Creates a new user profile. Requires admin privileges."),
     responses={
-        200: {"description": "The user profile was successfully created."},
+        201: {"description": "The user profile was successfully created."},
         401: {"description": "Unauthorized. The user is not authenticated."},
         404: {"description": "Not found. The user does not exist."},
         409: {"description": "Conflict. The profile already exists."},
@@ -234,6 +234,7 @@ async def reset_password(
             )
         },
     },
+    status_code=status.HTTP_201_CREATED,
 )
 async def admin_create_profile(
     user_id: int,
@@ -252,7 +253,7 @@ async def admin_create_profile(
         exists, or if the user does not have admin privileges.
     """
     return await service.create_profile(
-        user_id, payload.model_dump(exclude_none=True)
+        user_id, payload.model_dump(exclude_unset=True)
     )
 
 
@@ -290,7 +291,7 @@ async def admin_update_profile(
     :raises HTTPException: If the profile is not found.
     """
     return await service.update_profile(
-        user_id, payload.model_dump(exclude_none=True)
+        user_id, payload.model_dump(exclude_unset=True)
     )
 
 
