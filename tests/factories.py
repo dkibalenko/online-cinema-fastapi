@@ -107,9 +107,9 @@ class UserProfileFactory(AsyncSQLAlchemyFactory):
     first_name = factory.Faker("first_name")
     last_name = factory.Faker("last_name")
     gender = None
-    birth_date = None
+    date_of_birth = None
     info = factory.Faker("sentence")
-    avatar_url = None
+    avatar = None
 
 
 class MovieCommentFactory(AsyncSQLAlchemyFactory):
