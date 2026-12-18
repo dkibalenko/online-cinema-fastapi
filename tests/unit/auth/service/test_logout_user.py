@@ -3,34 +3,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import HTTPException
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import TokenRefreshRequestSchema
 from tests.factories import (
     UserFactory,
     FakeRefreshToken
 )
-
-
-@pytest.mark.asyncio
-async def test_logout_user_invalid_token():
-    """
-    Tests that attempting to logout a user with an invalid refresh token raises an HTTPException
-    with a status code of 401.
-
-    Ensures that the get_refresh_token_record method is called once on the repo, and the
-    exception is raised.
-    """
-    mock_repo = AsyncMock()
-    mock_repo.get_refresh_token_record = AsyncMock(return_value=None)
-
-    service = AuthService(mock_repo, MagicMock(), MagicMock())
-    data = TokenRefreshRequestSchema(refresh_token="badtoken")
-
-    with pytest.raises(HTTPException) as exc:
-        await service.logout_user(data)
-
-    assert exc.value.status_code == 401
-    assert exc.value.detail == "Refresh token not found."
 
 
 @pytest.mark.asyncio
@@ -42,7 +21,7 @@ async def test_logout_user_token_not_found():
     Ensures that the get_refresh_token_record method is called once on the repo, and the
     exception is raised.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_refresh_token_record = AsyncMock(return_value=None)
 
     service = AuthService(mock_repo, MagicMock(), MagicMock())
@@ -53,6 +32,7 @@ async def test_logout_user_token_not_found():
 
     assert exc.value.status_code == 401
     assert exc.value.detail == "Refresh token not found."
+    mock_repo.get_refresh_token_record.assert_called_once_with(token="token123")
 
 
 #===============================================
@@ -73,7 +53,7 @@ async def test_logout_user_success():
 
     token_record = FakeRefreshToken.build(user_id=1)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_refresh_token_record = AsyncMock(return_value=token_record)
     mock_repo.delete_refresh_token = AsyncMock()
     mock_repo.commit = AsyncMock()

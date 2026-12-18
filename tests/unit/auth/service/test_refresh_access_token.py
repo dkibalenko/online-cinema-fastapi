@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import HTTPException
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import TokenRefreshRequestSchema
 from tests.factories import (
@@ -10,24 +11,6 @@ from tests.factories import (
     FakeRefreshTokenExpired,
     FakeRefreshToken
 )
-
-
-@pytest.mark.asyncio
-async def test_refresh_access_token_invalid_token():
-    """
-    Invalid refresh token → 401 (not found).
-    """
-    mock_repo = AsyncMock()
-    mock_repo.get_refresh_token_record = AsyncMock(return_value=None)
-
-    service = AuthService(mock_repo, MagicMock(), MagicMock())
-    data = TokenRefreshRequestSchema(refresh_token="badtoken")
-
-    with pytest.raises(HTTPException) as exc:
-        await service.refresh_access_token(data)
-
-    assert exc.value.status_code == 401
-    assert exc.value.detail == "Refresh token not found."
 
 
 @pytest.mark.asyncio
@@ -40,7 +23,7 @@ async def test_refresh_access_token_not_found():
     Ensures that the get_refresh_token_record method is called once on the repo with the
     valid token, and the exception is raised.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_refresh_token_record = AsyncMock(return_value=None)
 
     service = AuthService(mock_repo, MagicMock(), MagicMock())
@@ -51,6 +34,7 @@ async def test_refresh_access_token_not_found():
 
     assert exc.value.status_code == 401
     assert exc.value.detail == "Refresh token not found."
+    mock_repo.get_refresh_token_record.assert_called_once_with(token="token123")
 
 
 @pytest.mark.asyncio
@@ -60,7 +44,7 @@ async def test_refresh_access_token_expired():
     """
     token_record = FakeRefreshTokenExpired.build()
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_refresh_token_record = AsyncMock(return_value=token_record)
     mock_repo.delete_refresh_token = AsyncMock()
     mock_repo.commit = AsyncMock()
@@ -88,7 +72,7 @@ async def test_refresh_access_token_user_not_found():
     """
     token_record = FakeRefreshToken.build()
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_refresh_token_record = AsyncMock(return_value=token_record)
     mock_repo.get_user_by_id = AsyncMock(return_value=None)
 
@@ -117,9 +101,10 @@ async def test_refresh_access_token_success():
 
     token_record = FakeRefreshToken.build(user_id=1)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_refresh_token_record = AsyncMock(return_value=token_record)
     mock_repo.get_user_by_id = AsyncMock(return_value=user)
+    mock_repo.add = MagicMock()  # add() is sync; an AsyncMock leaks a coroutine
 
     mock_jwt = MagicMock()
     mock_jwt.create_access_token.return_value = "new_access_token"
@@ -131,3 +116,8 @@ async def test_refresh_access_token_success():
 
     assert response.access_token == "new_access_token"
     assert response.token_type == "bearer"
+
+    # refresh token rotated: old deleted, new added, committed
+    mock_repo.delete_refresh_token.assert_called_once_with(token_record)
+    mock_repo.add.assert_called_once()
+    mock_repo.commit.assert_called_once()
