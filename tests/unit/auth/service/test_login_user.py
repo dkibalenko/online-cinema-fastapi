@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import UserLoginRequestSchema
 from tests.factories import UserFactory
@@ -15,7 +16,7 @@ async def test_login_user_not_found():
     Tests that attempting to login a user that does not exist raises an HTTPException
     with a status code of 401.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=None)
 
     mock_jwt = MagicMock()
@@ -43,7 +44,7 @@ async def test_login_user_invalid_password():
     user = UserFactory.build()
     user.verify_password = MagicMock(return_value=False)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
 
     mock_jwt = MagicMock()
@@ -70,7 +71,7 @@ async def test_login_user_inactive():
     user.is_active = False
     user.verify_password = MagicMock(return_value=True)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
 
     mock_jwt = MagicMock()
@@ -99,7 +100,7 @@ async def test_login_user_db_error():
     user.verify_password = MagicMock(return_value=True)
     user.is_active = True
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
     mock_repo.add = MagicMock()
     mock_repo.commit = AsyncMock(side_effect=SQLAlchemyError("DB error"))
@@ -136,7 +137,7 @@ async def test_login_user_success():
     user.verify_password = MagicMock(return_value=True)
     user.is_active = True
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
     mock_repo.add = MagicMock()
     mock_repo.commit = AsyncMock()

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, UTC
 
 from fastapi import HTTPException
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import UserActivationRequestSchema
 
@@ -18,7 +19,7 @@ async def test_activate_account_invalid_token(monkeypatch):
     delete_activation_token method is not called on the repo.
     """
     # Arrange
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_activation_token_record.return_value = None  # token not found
 
     mock_jwt = MagicMock()
@@ -64,7 +65,7 @@ async def test_activate_account_expired_token(monkeypatch):
     expired_token = MagicMock()
     expired_token.expires_at = datetime.now(UTC) - timedelta(hours=1)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_activation_token_record.return_value = expired_token
 
     mock_jwt = MagicMock()
@@ -110,7 +111,7 @@ async def test_activate_account_already_active(monkeypatch):
     token_record.expires_at = datetime.now(UTC) + timedelta(hours=1)
     token_record.user = user
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_activation_token_record.return_value = token_record
 
     mock_jwt = MagicMock()
@@ -158,7 +159,7 @@ async def test_activate_account_success(monkeypatch):
     token_record.expires_at = datetime.now(UTC) + timedelta(hours=1)
     token_record.user = user
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_activation_token_record.return_value = token_record
 
     mock_jwt = MagicMock()

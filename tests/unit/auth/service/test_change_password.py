@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import ChangePasswordSchema
 from tests.factories import UserFactory
@@ -19,7 +20,7 @@ async def test_change_password_old_password_incorrect():
     user = UserFactory.build()
     user.verify_password = MagicMock(return_value=False)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     service = AuthService(mock_repo, MagicMock(), MagicMock())
 
     data = ChangePasswordSchema(
@@ -45,7 +46,7 @@ async def test_change_password_db_error():
     user = UserFactory.build()
     user.verify_password = MagicMock(return_value=True)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.commit = AsyncMock(side_effect=SQLAlchemyError("DB error"))
     mock_repo.rollback = AsyncMock()
 
@@ -78,7 +79,7 @@ async def test_change_password_success():
     user = UserFactory.build()
     user.verify_password = MagicMock(return_value=True)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.commit = AsyncMock()
 
     service = AuthService(mock_repo, MagicMock(), MagicMock())

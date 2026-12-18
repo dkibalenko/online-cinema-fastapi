@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import PasswordResetCompleteRequestSchema
 from tests.factories import (
@@ -23,7 +24,7 @@ async def test_reset_password_token_not_found():
     Ensures that the get_password_reset_token method is called once on the repo with
     the invalid token, and the exception is raised.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_password_reset_token = AsyncMock(return_value=None)
 
     service = AuthService(mock_repo, MagicMock(), MagicMock())
@@ -55,7 +56,7 @@ async def test_reset_password_token_expired():
 
     token_record = FakePasswordResetTokenExpired.build()
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_password_reset_token = AsyncMock(return_value=token_record)
     mock_repo.delete_password_reset_token = AsyncMock()
     mock_repo.commit = AsyncMock()
@@ -88,7 +89,7 @@ async def test_reset_password_user_not_found():
     """
     token_record = FakePasswordResetToken.build()
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_password_reset_token = AsyncMock(return_value=token_record)
     mock_repo.get_user_by_id = AsyncMock(return_value=None)
 
@@ -119,7 +120,7 @@ async def test_reset_password_db_error(monkeypatch):
 
     token_record = FakePasswordResetToken.build(user_id=user.id)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_password_reset_token = AsyncMock(return_value=token_record)
     mock_repo.get_user_by_id = AsyncMock(return_value=user)
     mock_repo.delete_password_reset_token = AsyncMock()
@@ -164,7 +165,7 @@ async def test_reset_password_success(monkeypatch):
 
     token_record = FakePasswordResetToken.build(user_id=user.id)
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_password_reset_token = AsyncMock(return_value=token_record)
     mock_repo.get_user_by_id = AsyncMock(return_value=user)
     mock_repo.delete_password_reset_token = AsyncMock()

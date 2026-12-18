@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import ResendActivationRequestSchema
 
@@ -24,7 +25,7 @@ async def test_resend_activation_user_not_found(monkeypatch):
 
     Ensures that the send_activation_email delay is not called.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.db = MagicMock()
     mock_repo.db.begin.return_value = DummyAsyncContextManager()
     mock_repo.get_user_by_email.return_value = None  # user missing
@@ -57,7 +58,7 @@ async def test_resend_activation_user_already_active(monkeypatch):
     user = MagicMock()
     user.is_active = True
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.db = MagicMock()
     mock_repo.db.begin.return_value = DummyAsyncContextManager()
     mock_repo.get_user_by_email.return_value = user
@@ -95,7 +96,7 @@ async def test_resend_activation_deletes_old_token(monkeypatch):
 
     old_token = MagicMock()
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.db = MagicMock()
     mock_repo.db.begin.return_value = DummyAsyncContextManager()
 
@@ -138,7 +139,7 @@ async def test_resend_activation_success(monkeypatch):
     user.is_active = False
     user.id = 1
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.db = MagicMock()
     mock_repo.db.begin.return_value = DummyAsyncContextManager()
 
@@ -171,7 +172,7 @@ async def test_resend_activation_sqlalchemy_error(monkeypatch):
 
     Ensures that the fake delay is not called.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.db = MagicMock()
     mock_repo.db.begin.return_value = DummyAsyncContextManager()
 

@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import PasswordResetRequestSchema
 from tests.factories import UserFactory
@@ -15,7 +16,7 @@ async def test_password_reset_user_not_found():
     Tests that attempting to request a password reset for a user that does not exist returns
     a response with a message indicating that an email has been sent if the user is registered.
     """
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=None)
 
     mock_jwt = MagicMock()
@@ -40,7 +41,7 @@ async def test_password_reset_user_inactive():
     user.id = 1
     user.is_active = False
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
 
     service = AuthService(mock_repo, MagicMock(), MagicMock())
@@ -68,7 +69,7 @@ async def test_password_reset_old_token_deleted(monkeypatch):
 
     old_token = MagicMock()
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
     mock_repo.get_password_reset_token_by_user_id = AsyncMock(return_value=old_token)
     mock_repo.delete_password_reset_token = AsyncMock()
@@ -105,7 +106,7 @@ async def test_password_reset_db_error(monkeypatch):
     user.id = 1
     user.is_active = True
 
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email = AsyncMock(return_value=user)
     mock_repo.get_password_reset_token_by_user_id = AsyncMock(return_value=None)
     mock_repo.add = MagicMock()

@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
+from auth.repository import AuthRepository
 from auth.service import AuthService
 from auth.schemas import UserRegistrationRequestSchema
 from users.models import User
@@ -20,7 +21,7 @@ async def test_register_user_success(monkeypatch):
     on the repo.
     """
     # setup
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email.return_value = None
     mock_repo.get_default_user_group.return_value = MagicMock(id=1)
 
@@ -62,7 +63,7 @@ async def test_register_user_email_exists(monkeypatch):
     is not called once on the repo, and the fake delay is not called.
     """
     # setup
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email.return_value = MagicMock()  # existing user
 
     mock_jwt = MagicMock()
@@ -98,7 +99,7 @@ async def test_register_user_default_group_missing(monkeypatch):
     once on the repo, and the fake delay is not called.
     """
     # setup
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email.return_value = None
     mock_repo.get_default_user_group.return_value = None  # missing group
 
@@ -135,7 +136,7 @@ async def test_register_user_sqlalchemy_error(monkeypatch):
     delay is not called.
     """
     # setup
-    mock_repo = AsyncMock()
+    mock_repo = AsyncMock(spec=AuthRepository)
     mock_repo.get_user_by_email.return_value = None
     mock_repo.get_default_user_group.return_value = MagicMock(id=1)
 
