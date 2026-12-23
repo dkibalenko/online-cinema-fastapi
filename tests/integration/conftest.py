@@ -65,6 +65,10 @@ def pg_url(
 ):  # session-scoped fixture. starts a Postgres instance on its first use and stops it when all tests are finished
     """Returns a PostgreSQL URL string from the pytest-postgresql fixture.
 
+    `postgresql_proc` is a pytest-posgresql plugin, starts a real PostgreSQL server
+    with `pg_ctl`, on `127.0.0.1`, and a rendom free port, user `postgres`,
+    database `tests`.
+
     The URL is generated from the pytest-postgresql fixture's user, password,
     host, port, and database name.
 
