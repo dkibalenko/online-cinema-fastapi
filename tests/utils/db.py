@@ -12,9 +12,9 @@ async def create_test_engine(pg_url: str):
     an async engine for the test DB.
     Finally, it creates tables using the async engine.
 
-    :param pg_url: A PostgreSQL URL string.
+    :param `pg_url`: A PostgreSQL URL string.
     :return: A test PostgreSQL engine.
-    :rtype: sqlalchemy.ext.asyncio.AsyncEngine
+    :rtype: `sqlalchemy.ext.asyncio.AsyncEngine`
     """
     # Extract DB name
     server_url, db_name = pg_url.rsplit("/", 1)
