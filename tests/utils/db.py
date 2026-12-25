@@ -40,4 +40,10 @@ async def create_test_engine(pg_url: str):
 
 
 async def drop_test_engine(engine):
+    """Drops the test PostgreSQL engine.
+
+    This function takes a test PostgreSQL engine and drops it.
+    It first disposes of the engine, then drops the database using
+    a synchronous engine.
+    """
     await engine.dispose()
